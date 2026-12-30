@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>启发式*斗兽棋 · 欢迎来挑战我！</title>
+  <meta name="theme-color" content="#073d37">
+  <link rel="icon" href="assets/7.webp">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="rules.js"></script>
+  <script defer src="endgame.js"></script>
+  <script defer src="engine.js"></script>
+  <script defer src="book.js"></script>
+  <script defer src="planner.js"></script>
+  <script defer src="board.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="gold" x2="0" y2="1">
+        <stop stop-color="#fff8c1"/><stop offset=".6" stop-color="#ffdb6b"/><stop offset="1" stop-color="#ffac35"/>
+      </linearGradient>
+      <symbol id="i-paw" viewBox="0 0 32 32">
+        <ellipse cx="5" cy="13" rx="3.45" ry="4.8" transform="rotate(-25 5 13)"/>
+        <ellipse cx="11.6" cy="7" rx="3.7" ry="5" transform="rotate(-10 12 7)"/>
+        <ellipse cx="20.4" cy="7" rx="3.7" ry="5" transform="rotate(10 20 7)"/>
+        <ellipse cx="27" cy="13" rx="3.45" ry="4.8" transform="rotate(25 27 13)"/>
+        <path d="M6 25C6 22 9 20 11 17Q16 10 21 17C23 20 26 22 26 25C26 32 20 29 16 29S6 32 6 25"/>
+      </symbol>
+      <symbol id="i-crown" viewBox="0 0 32 32">
+        <path d="M5 23 2 8 10 14 16 5 22 14 30 8 27 23ZM5 25H27V28H5Z"/>
+        <circle cx="2.5" cy="7" r="2"/><circle cx="29.5" cy="7" r="2"/><circle cx="16" cy="4" r="2.4"/>
+      </symbol>
+      <symbol id="i-sound" viewBox="0 0 32 32">
+        <path d="M3 12Q3 10 5 10H9L15 5Q17 4 17 6V26Q17 28 15 27L9 22H5Q3 22 3 20Z"/>
+        <path d="M21 11Q25 16 21 21M25 7Q33 16 25 25" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-muted" viewBox="0 0 32 32">
+        <path d="M3 12Q3 10 5 10H9L15 5Q17 4 17 6V26Q17 28 15 27L9 22H5Q3 22 3 20Z"/>
+        <path d="M22 12L29 20M29 12L22 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-settings" viewBox="0 0 32 32">
+        <path fill-rule="evenodd" d="M13 2H19L20 6 23 7.5 27 6.5 30 12 27 15V18L30 21 27 26 23 25 20 27 19 30H13L12 27 9 25 5 26 2 21 5 18V15L2 12 5 6.5 9 7.5 12 6ZM16 10.5 A5.5 5.5 0 1 0 16 21.5A5.5 5.5 0 1 0 16 10.5"/>
+      </symbol>
+      <symbol id="i-help" viewBox="0 0 32 32">
+        <path d="M2 6Q9 3 15 7V28Q10 24 2 26ZM30 6Q23 3 17 7V28Q22 24 30 26Z"/>
+      </symbol>
+      <symbol id="i-undo" viewBox="0 0 32 32">
+        <path d="M13 8V3Q13 1 11 2L1 11Q0 12 1 13L11 22Q13 23 13 21V16C22 16 27 18 28 27Q29 30 30 27Q33 9 13 8"/>
+      </symbol>
+      <symbol id="i-hint" viewBox="0 0 32 32">
+        <path fill-rule="evenodd" d="M11 23Q11 20 8 17A10.7 10.7 0 1 1 24 17Q21 20 21 23ZM9.5 12Q10.5 6 16 5.5Q18 6 16 8Q12.5 8 12 12Q10.5 14 9.5 12"/>
+        <rect x="11" y="24.5" width="10" height="2.7" rx="1.35"/><path d="M13 28.5H19Q16 34 13 28.5"/>
+      </symbol>
+      <symbol id="i-record" viewBox="0 0 32 32">
+        <path fill-rule="evenodd" d="M9 3H26Q22 4 22 9V23H6V7Q6 3 9 3ZM10 9H19V11.5H10ZM10 15H18V17.5H10ZM24 9Q24 3 27 3Q31 3 31 9ZM1 25H19Q19 30 23 30H6Q1 30 1 25M24 11H28V26Q28 29 25 29Q22 29 22 25H24Z"/>
+      </symbol>
+      <symbol id="i-restart" viewBox="0 0 32 32">
+        <path d="M25.5 8A12.5 12.5 0 1 0 28.5 19Q29 17 27 17H25Q24 17 23.6 19A7.9 7.9 0 1 1 22 11L19 14Q18 15 20 15H28Q29 15 29 14V5Q29 3 28 5Z"/>
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 32 32">
+        <path d="M8 8L24 24M8 24L24 8" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+      </symbol>
+    </defs>
+  </svg>
+  <div id="glints" aria-hidden="true"></div>
+  <header>
+    <div class="brand">
+      <h1><span class="prefix">启发式<span>*</span></span><span class="sr">斗兽棋</span><img src="assets/title.webp" alt="" draggable="false"></h1>
+      <p>欢迎来挑战我！</p>
+    </div>
+    <nav aria-label="游戏选项">
+      <button class="gem help" id="rules" title="游戏说明 · 玩法规则与电脑策略" aria-label="游戏说明" aria-haspopup="dialog"><svg><use href="#i-help"/></svg><span>说明</span></button>
+      <button class="gem" id="audio" aria-label="关闭音效" title="关闭音效"><svg><use href="#i-sound"/></svg></button>
+      <button class="gem" id="settings" aria-label="对局设置" title="对局设置"><svg><use href="#i-settings"/></svg></button>
+    </nav>
+  </header>
+  <main>
+    <section class="match" aria-label="对局信息">
+      <div class="player red" id="red">
+        <div class="portrait"><img src="assets/robot.webp" alt="" draggable="false"></div>
+        <div class="profile">
+          <div class="player-name">电脑<small><svg><use href="#i-crown"/></svg>大师</small></div>
+          <div class="units"><svg><use href="#i-paw"/></svg><b>8</b><span>/ 8</span></div>
+        </div>
+        <div class="turn"><i></i><span>思考中</span></div>
+      </div>
+      <div class="round"><span>第 <b id="round">1</b> 回合</span></div>
+      <div class="player blue active" id="blue">
+        <div class="portrait"><img src="assets/explorer.webp" alt="" draggable="false"></div>
+        <div class="profile">
+          <div class="player-name">玩家<small>我方</small></div>
+          <div class="units"><svg><use href="#i-paw"/></svg><b>8</b><span>/ 8</span></div>
+        </div>
+        <div class="turn"><i></i><span>你的回合</span></div>
+      </div>
+    </section>
+    <section id="arena" aria-label="斗兽棋棋盘">
+      <canvas id="board" aria-hidden="true"></canvas>
+      <div id="grid" aria-label="7 列 9 行"></div>
+      <div id="pieces" aria-hidden="true"></div>
+      <svg id="arrow" viewBox="0 0 700 828" aria-hidden="true"></svg>
+      <div id="toast" role="status"></div>
+    </section>
+    <nav class="actions" aria-label="对局操作">
+      <button id="undo" class="action" disabled><svg><use href="#i-undo"/></svg><span>悔棋</span></button>
+      <button id="hint" class="action"><svg><use href="#i-hint"/></svg><span>提示</span></button>
+      <button id="record" class="action"><svg><use href="#i-record"/></svg><span>棋谱</span></button>
+      <button id="restart" class="action amber"><svg><use href="#i-restart"/></svg><span>重新开始</span></button>
+    </nav>
+    <button id="challenge" aria-haspopup="dialog" aria-labelledby="challenge-title challenge-link" aria-describedby="challenge-copy">
+      <span class="challenge-head">
+        <svg aria-hidden="true"><use href="#i-paw"/></svg>
+        <strong id="challenge-title">你能打败我吗？</strong>
+        <span id="challenge-link">看策略</span>
+      </span>
+      <span id="challenge-copy">我用启发式给局面打分。鼠在河里能挡狮虎，光这一项就加 <b>132 分</b>。我再逐层推演，看哪招能化解你最强的反击。</span>
+    </button>
+  </main>
+  <template id="guide">
+    <div class="guide-tabs" role="tablist" aria-label="说明分类">
+      <button id="guide-rules" role="tab" aria-controls="basics" aria-selected="true">玩法规则</button>
+      <button id="guide-ai" role="tab" aria-controls="strategy" aria-selected="false" tabindex="-1">电脑策略</button>
+    </div>
+    <section id="basics" role="tabpanel" aria-labelledby="guide-rules" tabindex="0">
+      <p><strong>目标</strong>　你执蓝方。进入红方兽穴，或让对方无子可动，即可获胜。不能进自己的兽穴。</p>
+      <div class="animal-list"></div>
+      <p><strong>移动与吃子</strong>　点击棋子后选择落点，也可以直接拖动。每次横或竖走一格，能吃同级和低级。鼠能吃象，象不能吃鼠。</p>
+      <p><strong>河道</strong>　只有鼠能下水。鼠在水中可以互吃，水陆之间不能吃子。狮、虎可以直线跳河并吃子，途中有任一方的鼠就无法跳过。</p>
+      <p><strong>陷阱</strong>　兽穴旁有三处锯齿陷阱。进入敌方陷阱的棋子能被对方任意棋子吃掉，离开即恢复。</p>
+      <p><strong>和棋</strong>　同一局面第三次出现且轮到同一方走，判为和棋。</p>
+    </section>
+    <section id="strategy" role="tabpanel" aria-labelledby="guide-ai" tabindex="0" hidden>
+      <p>我执红方，不用神经网络。算不到终局时，我按棋子价值、进穴距离和陷阱旁的攻守人数给局面打分。这就是<strong>启发式评分</strong>。</p>
+      <div class="example">
+        <strong>为什么我会让鼠留在河里？</strong>
+        <div class="example-row">
+          <div id="river-demo" role="img"></div>
+          <div>
+            <div id="river-note" aria-live="polite"></div>
+            <button id="move-rat"></button>
+          </div>
+        </div>
+      </div>
+      <p><strong>先守住兽穴。</strong>我先查未来 4 手，有余力再查到 6 手，尽量避开你能强行取胜的路线。</p>
+      <p><strong>再选最稳的一招。</strong>我假设你总能找到最强的反击，再从这些结果里挑对我最有利的。每轮多看一手，叫迭代加深。时间到就用最后一轮算完的结果。</p>
+      <p><strong>哪些棋可以少算？</strong>如果我已有一招能保和，试另一招时发现你能强行取胜，我就不再往下算。这叫 Alpha-Beta 剪枝。</p>
+      <p><strong>为什么能这么快？</strong>极速档用开局库应对你的前两手。之后你一选子，我就能分头试算各个落点，等你落子再取对应结果。实时预算约 <span id="quick-budget"></span> 毫秒。</p>
+      <p><strong>能找到我的破绽吗？</strong>双方总共只剩两三枚棋子时，我能从终局倒推胜、和、负。中盘我仍会漏算。去「棋谱」看看我预想的走法，试试走出我没料到的一手！</p>
+    </section>
+  </template>
+  <div class="sr" aria-live="polite" id="status"></div>
+  <dialog id="popup" aria-labelledby="heading">
+    <button class="close" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+    <h2 id="heading"></h2>
+    <div id="content"></div>
+    <div id="buttons"></div>
+  </dialog>
+  <noscript>请在浏览器中启用 JavaScript 来下棋。</noscript>
+</body>
+</html>

@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f8f7f1">
+  <title>斗兽棋的启发式搜索 · 从局面评分到下一步</title>
+  <link rel="icon" href="../assets/1.webp">
+  <link rel="stylesheet" href="guide-full.css">
+  <script defer src="../rules.js"></script>
+  <script defer src="../endgame.js"></script>
+  <script defer src="../engine.js"></script>
+  <script defer src="../planner.js"></script>
+  <script defer src="guide-full.js"></script>
+</head>
+<body id="top">
+  <header class="mast">
+    <div class="wrap">
+      <a class="brand" href="#top">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><rect fill="#165246" width="40" height="40" rx="12"/><g transform="rotate(-14 20 20)" fill="#ffdd8e"><ellipse cx="10" cy="17" rx="3" ry="4"/><ellipse cx="16.6" cy="11.5" rx="3" ry="4.3"/><ellipse cx="24.2" cy="11.5" rx="3" ry="4.3"/><ellipse cx="30" cy="17.7" rx="3" ry="4"/><path d="M11 27c0-3 5-10 9-10s10 7 10 10c0 7-7 3-10 3s-9 4-9-3"/></g></svg>
+        启发式<span>✳</span>斗兽棋
+      </a>
+      <div class="edition">引擎手册</div>
+      <div class="tools">
+        <a href="#lab" class="to-lab">运行引擎 <span aria-hidden="true">↘</span></a>
+        <button id="print" title="使用浏览器打印或另存为 PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1"/></svg>打印<span> / 存为 PDF</span></button>
+      </div>
+    </div>
+    <div id="progress"></div>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <div class="lead">
+        <div class="eyebrow">游戏 AI 设计手记 <i></i> JavaScript</div>
+        <h1>斗兽棋的启发式搜索</h1>
+        <p>红鼠下水，拿到 <b>132</b> 分的水域奖励。为什么蓝方的整盘评分却掉了 <b>250</b> 分？从这一步开始，跟着引擎算到最后。</p>
+        <a href="#case">拆开这笔分数 <span aria-hidden="true">↓</span></a>
+      </div>
+      <figure class="hero-demo">
+        <div class="demo-top"><span>棋盘一角</span><span>蓝方走棋</span></div>
+        <div id="crop" class="board" role="img" aria-label="左侧河道示意图"></div>
+        <div class="hero-tools">
+          <div class="switch" role="group" aria-label="红鼠的位置">
+            <button data-rat="water" aria-pressed="true">水里 B6</button><button data-rat="bank" aria-pressed="false">岸上 B7</button>
+          </div>
+          <span id="jump-note" aria-live="polite">蓝虎不能跳</span>
+        </div>
+      </figure>
+    </div>
+    <noscript>正文、公式和静态算例可直接阅读。切换棋局和运行引擎需要启用 JavaScript。</noscript>
+    <div class="layout">
+      <nav class="toc" id="contents" aria-label="手册目录">
+        <strong>本页目录</strong>
+        <a href="#case"><i>01</i>一只鼠的分量</a>
+        <a href="#distance"><i>02</i>棋盘与距离</a>
+        <a href="#score"><i>03</i>评分公式</a>
+        <a href="#search"><i>04</i>搜索与剪枝</a>
+        <a href="#solve"><i>05</i>防守与残局</a>
+        <a href="#speed"><i>06</i>响应速度</a>
+        <a href="#lab"><i>07</i>实机推演</a>
+        <a href="#test"><i>08</i>调参与验证</a>
+        <a href="#code"><i>09</i>源码与复现</a>
+        <a class="back" href="#top">回到顶部 ↑</a>
+      </nav>
+      <article>
+        <section id="case">
+          <div class="kicker">01 <i></i> 一步棋的账单</div>
+          <h2>红鼠下水，哪来的 250 分？</h2>
+          <p>我给引擎写了一组能快速计算的判断规则，估计局面对哪方有利。这就是<strong>启发式评分</strong>。搜索负责试走双方的棋，再把各条路线的评分带回当前局面。整套引擎在本地运行，没有神经网络。</p>
+          <p>把红鼠放在 B7，蓝虎就能从 A6 跳过两格河水，吃掉 D6 的红豹。把它移到 B6，跳跃路线立即中断。下图固定其余 15 枚棋子，<strong>两个局面都轮到蓝方</strong>，这样能把位置的影响单独算出来。</p>
+          <div class="spread panel">
+            <div class="board-wrap">
+              <div id="example" class="board" role="img" aria-label="两种摆法共用的完整棋盘"></div>
+              <div class="legend"><span class="blue-dot">蓝方</span><span class="red-dot">红方</span></div>
+            </div>
+            <div class="ledger">
+              <h3>换一格，重算整盘</h3>
+              <div class="switch" role="group" aria-label="切换完整棋盘中的红鼠位置">
+                <button data-rat="water" aria-pressed="true">鼠在水里</button><button data-rat="bank" aria-pressed="false">鼠在岸上</button>
+              </div>
+              <div class="sum"><span>蓝方静态分</span><output id="eval">−484</output></div>
+              <div class="calc" id="eval-calc">6,748 − 7,239 + 7 = −484</div>
+              <p id="eval-note">红鼠挡住跳河路线。蓝虎只剩上下两步，红豹暂时安全。</p>
+              <small>这里直接调用 <code>evaluate()</code>，还没搜索后续走法。正分偏向蓝方，负分偏向红方。</small>
+            </div>
+          </div>
+          <p class="caption">图 1　红鼠 B7 与 B6 的对照。棋盘从蓝方一侧看，左下角是 A1。</p>
+          <details>
+            <summary>从初始局面复盘这 12 手</summary>
+            <p>蓝方先行，每行先蓝后红。下方实验用新建局面比较两种摆法，不带历史。B6 局面可以按下列走法抵达。B7 局面只把红鼠移回岸上，用来控制变量。</p>
+            <div class="lineup"><span>1　象 A3→B3　鼠 A7→B7</span><span>2　虎 A1→A2　豹 C7→D7</span><span>3　虎 A2→A3　狗 B8→C8</span><span>4　虎 A3→A4　猫 F8→E8</span><span>5　虎 A4→A5　豹 D7→D6</span><span>6　虎 A5→A6　鼠 B7→B6</span></div>
+          </details>
+          <h3>逐项核算 B7 → B6</h3>
+          <p>两边各有一份分数。红方增加会让蓝方的相对分下降，蓝方自身也丢了几项收益。下表中的正负号都站在<strong>该行所属一方</strong>的角度。</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>计分方</th><th>变化项</th><th class="num">增减</th><th>计算依据</th></tr></thead>
+            <tbody>
+            <tr><th rowspan="4" class="red-text">红方</th><td>水域位置</td><td class="num">+132</td><td>只要站在水里就加分，即使眼前没有虎。</td></tr>
+            <tr><td>更接近蓝穴</td><td class="num">+12</td><td>空盘距离从 8 步变成 7 步，34 − 22。</td></tr>
+            <tr><td>鼠逼近蓝象</td><td class="num">+14</td><td>距 B3 的蓝象从 4 格变成 3 格。</td></tr>
+            <tr><td>鼠少一条出路</td><td class="num">−4</td><td>可走 4 步变 3 步，每步 4 分。</td></tr>
+            </tbody>
+            <tbody>
+            <tr><th rowspan="3" class="blue-text">蓝方</th><td>象受到威胁</td><td class="num">−26</td><td>同一对鼠象，从象的角度再计一次。</td></tr>
+            <tr><td>虎少一条出路</td><td class="num">−7</td><td>可走 3 步变 2 步，虎的每条出路值 7 分。</td></tr>
+            <tr><td>失去吃豹机会</td><td class="num">−63</td><td>少一条吃子路线，再失去最大威胁奖励。12 + ⌊460 × 0.112⌋ = 63。</td></tr>
+            </tbody>
+          </table></div>
+          <div class="formula">
+            <div>红方变化 = 132 + 12 + 14 − 4 = <b>+154</b></div>
+            <div>蓝方变化 = −26 − 7 − 63 = <b>−96</b></div>
+            <div>蓝方相对分变化 = −96 − 154 = <b>−250</b></div>
+          </div>
+          <p>这个局面里，水域奖励只占总变化的一部分。红鼠既挡住跳河、减少了蓝虎的吃子机会，又向蓝象靠近了一格。把这些影响相加，就能解释引擎的判断，也能看出哪些因素可能重复计分。</p>
+          <div class="experiment">
+            <div class="exp-title"><label for="water-weight">试一试　把水域奖励改成多少？</label><button class="reset" id="weight-reset">恢复 132</button></div>
+            <input id="water-weight" type="range" min="0" max="264" value="132" step="1">
+            <div class="scale"><span>0</span><output id="weight-label">132 分</output><span>264</span></div>
+            <div class="bar" aria-hidden="true"><span id="weight-seg"></span><span></span></div>
+            <p id="weight-result" aria-live="polite">水域 132 分 + 其他 118 分 = 蓝方减少 250 分。</p>
+            <small>只调整这两个静态局面的一个权重，其余因素固定。游戏和下方实机推演保留原始值。把它调到零，蓝虎依旧不能跳河。</small>
+          </div>
+        </section>
+        <section id="distance">
+          <div class="kicker">02 <i></i> 规则与预计算</div>
+          <h2>先算清一只虎能走到哪里</h2>
+          <p>棋盘有 7 列、9 行，共 63 格。我从左上角 A9 开始逐行编号。<code>board[i]</code> 记录格上的棋子，<code>pos[p]</code> 反查棋子所在格。空格用 0，被吃的棋子位置记为 −1。蓝方编号 1 到 8，红方 9 到 16。</p>
+          <div class="formula">
+            <div>格号 i = 7 × (9 − 行号) + 列下标　<span>（A 为 0）</span></div>
+            <div>走法 m = (起点 &lt;&lt; 6) | 终点</div>
+            <div>A6 → D6　<b>(21 &lt;&lt; 6) | 24 = 1368</b></div>
+          </div>
+          <p>每个格号只占 6 位。用 <code>m &gt;&gt; 6</code> 和 <code>m &amp; 63</code> 就能读回起终点。搜索时，<code>play</code> 就地走一步，<code>undo</code> 用被吃棋子的编号恢复棋盘。这样每个分支都能复用同一套数组。</p>
+          <h3>同一张棋盘，不同的最短路</h3>
+          <p>每种棋子的移动方式不同。我把每个可站的格子当作一个点，把一次移动当作一条边，从敌方兽穴开始做广度优先搜索（BFS）。所有边都花一手，第一次到达一个格子，就得到了空棋盘上的最短步数。</p>
+          <div class="spread panel">
+            <div class="board-wrap">
+              <div class="map" id="dist-map" role="img" aria-label="蓝方到红方兽穴的空盘最短距离"></div>
+              <div class="legend">浅色较远　深绿较近　横线表示不可站</div>
+            </div>
+            <div>
+              <h3>从 A6 到 D9</h3>
+              <div class="switch" role="group" aria-label="切换棋种">
+                <button data-species="1" aria-pressed="false">鼠</button>
+                <button data-species="6" aria-pressed="true">虎</button>
+                <button data-species="8" aria-pressed="false">象</button>
+              </div>
+              <div class="sum"><span>最少需要</span><output id="dist-out">4 手</output></div>
+              <p id="dist-note">虎能从 A6 一步跳到 D6，再走三步进穴。</p>
+              <small>金框是 A6。图上忽略双方棋子，实战还要检查河里的鼠、落点占用以及能否吃子。</small>
+            </div>
+          </div>
+          <p class="caption">图 2　使用与游戏相同的邻接表重算距离。狮的空盘走法与虎相同。</p>
+          <p>初始化时，<code>targets</code> 保存每种棋子在每格的候选落点，<code>landing</code> 再按落点的 17 种占用情况查表。虎狮跳河时还要调用 <code>blocked</code> 逐格查鼠。空盘距离只是乐观下界，绝不能凭它认定一条路线能走通。</p>
+          <details>
+            <summary>走法生成要过哪些规则检查？</summary>
+            <p>棋子只能正交移动，禁止进入己方兽穴。只有鼠能下水，水陆之间不能吃子。同级可互吃，高级通常能吃低级，鼠能吃象、象不能吃鼠。敌子一旦进入我方陷阱，我方任意棋子都能按合法路线吃它。狮虎跳河可以吃落点上的子，途中有任一阵营的鼠就不能跳。</p>
+            <p>同一方轮到走且棋盘第三次相同时判和。真实对局直接比对棋盘与行棋方，历史记录不含当前局面。吃子后，之前棋子更多的局面不可能再次出现。</p>
+          </details>
+        </section>
+        <section id="score">
+          <div class="kicker">03 <i></i> 启发式评分</div>
+          <h2>怎样把棋感写成一个函数？</h2>
+          <p>我的起点是几个具体问题。谁还能吃象？谁先到兽穴？陷阱旁有没有第二枚棋子接应？对每个问题，先找一个能从棋盘直接算出的量，再赋予分值。所有权重都是人工设定、通过对战调整的整数或系数。</p>
+          <h3>棋子的等级与价值</h3>
+          <p>等级决定能吃谁，基础分决定我愿意为保住它付出多少。狮能跳河，所以它的基础分略高于象。鼠虽然只有一级，却能克制象和封锁跳河路线。</p>
+          <div class="pieces" aria-label="八个棋种及基础分">
+            <div><img src="../assets/1.webp" alt=""><span>鼠</span><b>730</b></div>
+            <div><img src="../assets/2.webp" alt=""><span>猫</span><b>255</b></div>
+            <div><img src="../assets/3.webp" alt=""><span>狗</span><b>305</b></div>
+            <div><img src="../assets/4.webp" alt=""><span>狼</span><b>370</b></div>
+            <div><img src="../assets/5.webp" alt=""><span>豹</span><b>460</b></div>
+            <div><img src="../assets/6.webp" alt=""><span>虎</span><b>1110</b></div>
+            <div><img src="../assets/7.webp" alt=""><span>狮</span><b>1490</b></div>
+            <div><img src="../assets/8.webp" alt=""><span>象</span><b>1450</b></div>
+          </div>
+          <h3>先给双方分别打分，再取差</h3>
+          <div class="formula main-eq">
+            <div>V(s) = F(行棋方) − F(对手) + 7</div>
+            <div>F = Σ (M + P + K + A) + S + C + R</div>
+            <div>　  + 12N + 325U + ⌊wG⌋</div>
+          </div>
+          <p>求和遍历这一方所有存活棋子。常数 7 是行棋方的小幅先手奖励。正值代表当前行棋方占优，单位是引擎分。分数没有校准成胜率，局面翻转行棋方后，威胁项的权重也会改变。</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>符号</th><th>含义</th><th>引擎怎样计算</th></tr></thead>
+            <tbody>
+              <tr><th>M</th><td>基础子力</td><td>按物种查上面的 8 个基础分。</td></tr>
+              <tr><th>P</th><td>位置</td><td>到敌穴的空盘距离、居中、接应、深入程度和地形。</td></tr>
+              <tr><th>K</th><td>相克</td><td>根据关键对手是否存活、相隔几格调整分数。</td></tr>
+              <tr><th>A</th><td>活动空间</td><td>每个合法落点，虎、狮、象加 7，其他加 4。无路可走的单子减 35。</td></tr>
+              <tr><th>S</th><td>协同进攻</td><td>按深入敌方后三排的棋子数量查表，远离兽穴的鼠不计入。</td></tr>
+              <tr><th>C</th><td>三处陷阱</td><td>对己方每个陷阱，分别统计相邻攻守棋子，再把三项相加。</td></tr>
+              <tr><th>R</th><td>进穴竞速</td><td>取离敌穴最近、次近的两枚棋子，双方合计不超过 6 子时，竞速项乘 3。</td></tr>
+              <tr><th>N / U</th><td>战术机会</td><td>N 是合法吃子走法数，U 是能走入敌方无人接应陷阱的走法数。一手可能两项都算。</td></tr>
+              <tr><th>G / w</th><td>最强威胁</td><td>取最大吃子收益 G。行棋方的 w 为 0.112，对手为 0.065。向下取整。</td></tr>
+            </tbody>
+          </table></div>
+          <p>下面的四组公式可以逐项对照 <code>engine.js</code>。方括号表示条件成立取 1，否则取 0。记 <code>x⁺ = max(0, x)</code>，距离缺项时，相应奖励为零。</p>
+          <details>
+            <summary>P　位置分与进穴距离表</summary>
+            <div class="formula">
+              <div>P = advance[d] + 9c + 19f + h·a + I</div>
+              <div>　  + 132[水中] − 56[己方陷阱]</div>
+            </div>
+            <p>d 为到敌穴的空盘距离，c = 3 − |3 − 列下标|。f 和 h 分别是这个位置紧邻的敌方、己方陷阱数。鼠、猫、狗、狼的 a 为 18，其他棋子为 9。</p>
+            <pre>距离 d      0   1   2   3   4  5  6  7  8  9 10 11 12+
+advance[d]  0 510 180 133 102 78 53 34 22 13  7  3   0</pre>
+            <p>d = 0 对应进穴，搜索会先判定胜负。令 y 为当前行离敌方底线的行数。在 y ≤ 2 时，若 d ≤ 4，深入奖励 J = 199，否则 J = 111。y 为 3 或 4 时，J 分别为 72 或 34。其余为 0。</p>
+            <p>虎、狮取 I = J。象在 y ≥ 6 时取 I = 29c，其余为 0，鼓励它守住己方中路。其他棋子取 I = ⌊J / 4⌋。</p>
+          </details>
+          <details>
+            <summary>K　象、鼠与狮的相克修正</summary>
+            <p>这里的 L 是两格之间的曼哈顿距离，即横向格数加纵向格数。它描述彼此靠得有多近，跨不过河的限制由合法走法和后续搜索处理。</p>
+            <ul>
+              <li>对方鼠已被吃，象加 485。否则象减去 26 × (6 − L<sub>鼠</sub>)⁺。</li>
+              <li>敌狮、敌虎在场时，象还分别增加 29 × (10 − L<sub>狮</sub>)⁺、18 × (10 − L<sub>虎</sub>)⁺。</li>
+              <li>敌象在场时，鼠增加 14 × (9 − L<sub>象</sub>)⁺。敌象消失后，鼠改为减 432。</li>
+              <li>对方没有狮时，我方狮加 81。其余棋种的 K 为 0。</li>
+            </ul>
+          </details>
+          <details>
+            <summary>S、C、R　为什么两只兽一起逼穴更危险？</summary>
+            <p>在敌方最后三排的棋子计为进攻子，鼠还必须满足 d ≤ 3。进攻子数量从 0 到 8 时，S 依次为下列各值。</p>
+            <pre>0, 20, 181, 340, 505, 585, 650, 700, 720</pre>
+            <p>第一枚进攻子带来 20 分，第二枚使总奖励从 20 跳到 181。原因是第一枚可以引守军入陷阱，第二枚再吃掉失去保护的守军。</p>
+            <div class="table-wrap"><table class="matrix">
+              <thead><tr><th>攻方 / 守方</th><th>0</th><th>1</th><th>2</th><th>3</th></tr></thead>
+              <tbody><tr><th>0</th><td>−36</td><td>40</td><td>65</td><td>67</td></tr>
+              <tr><th>1</th><td>−230</td><td>−74</td><td>24</td><td>—</td></tr>
+              <tr><th>2</th><td>−375</td><td>−340</td><td>—</td><td>—</td></tr>
+              <tr><th>3</th><td>−530</td><td>—</td><td>—</td><td>—</td></tr></tbody>
+            </table></div>
+            <p>这是单个陷阱给守方的分数。横竖相邻、除兽穴以外最多只有三个格子，横线表示不可能出现的组合。取三处之和得到 C。</p>
+            <div class="formula">R = u × [19(9 − d₁)⁺ + 10(7 − d₂)⁺]</div>
+            <p>d₁、d₂ 为最近与次近的空盘距离。总子数 ≤ 6 时 u = 3，否则为 1。</p>
+          </details>
+          <details>
+            <summary>G　吃子威胁如何折算？</summary>
+            <div class="formula">G = max<sub>合法吃子</sub> { M<sub>目标</sub> + (M<sub>目标</sub> − M<sub>攻击者</sub>)⁺ }</div>
+            <p>没有吃子机会时 G 为 0。蓝虎吃红豹的候选收益为 460 + max(0, 460 − 1110) = 460。若蓝方行棋，单算最大威胁项是 ⌊460 × 0.112⌋ = 51。另有一条吃子走法的 12 分，因此图 1 的这一项共变化 63 分。</p>
+            <p>鼠吃象则是 1450 + (1450 − 730) = 2170，体现以小换大的潜力。只有最大的潜在收益进入 G，避免把多个互斥的吃子机会全部兑现。</p>
+          </details>
+        </section>
+        <section id="search">
+          <div class="kicker">04 <i></i> 从评分到决策</div>
+          <h2>把对手最好的反击算进去</h2>
+          <p>第一节的红鼠在岸上时，蓝方静态分是 −234。可蓝虎马上就能跳河吃豹。让当前版本搜索一层，蓝方的分数就变成 <strong>+330</strong>。静态分描述眼前的形势，搜索分还考虑了接下来能走的棋。</p>
+          <h3>用同一个函数替双方走棋</h3>
+          <p>每走一手，行棋方就变了。对手眼里的高分，对我意味着低分。把子局面的分数取负，再从中选最大的，就是负极大搜索（Negamax）。它把极大极小搜索的两种角色合并为同一段递归。</p>
+          <div class="formula main-eq">V<sub>d</sub>(s) = max<sub>m ∈ 合法走法</sub> { −V<sub>d−1</sub>(走完 m 的局面) }</div>
+          <p>这里 s 是局面，d 是还要向前看的层数。一层是一方走一手。若每层都能走 24 招，算满 8 层要检查 24⁸ ≈ 1,101 亿个末端局面。实战中的走法数会变，初始局面仅算到第 4 层就有 260,099 条合法走法序列。</p>
+          <p>下面是保留核心逻辑的伪代码。α 和 β 限定了这一层关心的分数范围。换到对手视角时，把上下界取负并交换顺序。</p>
+          <pre class="code"><code>搜索(局面, 深度, α, β)
+  若已终局，返回当前行棋方的胜负分
+  若深度用完，返回静态搜索的分数
+  最优值 ← −∞
+  对每个已排序的合法走法 m
+    被吃子 ← 走棋(m)
+    得分 ← −搜索(新局面, 深度 − 1, −β, −α)
+    撤销(m, 被吃子)
+    最优值 ← max(最优值, 得分)
+    α ← max(α, 最优值)
+    若 α ≥ β，停止本层循环
+  返回最优值</code></pre>
+          <h3>Alpha-Beta 剪枝能省下多少？</h3>
+          <p>α 是目前已经能取得的下界，β 是足以让上一层放弃这条路线的门槛。两者相遇就能停止。下图把分数统一换成蓝方视角，蓝方从两招中取大，红方在每招的三个回答中取小。数字是教学用例，便于手算。</p>
+          <div class="experiment tree" id="tree">
+            <div class="exp-title"><b>蓝方先走哪条分支？</b><div class="switch" role="group" aria-label="分支顺序">
+              <button data-first="A" aria-pressed="true">先算 A</button><button data-first="B" aria-pressed="false">先算 B</button>
+            </div></div>
+            <div class="tree-root"><span>蓝方取最大值</span><strong id="root-value">A　+32</strong></div>
+            <div id="branches"></div>
+            <div class="exp-title"><label class="check"><input type="checkbox" id="ab" checked>使用剪枝</label><output id="visited">检查 4 / 6 个叶节点</output></div>
+            <p id="tree-text" aria-live="polite">A 的最差结果是 +32。B 的第一个回答就能把蓝方压到 +12，红方还有可能找到更低的分数。B 无法超过 A，可以跳过两次评估。</p>
+          </div>
+          <p>同一棵树先算 B，就可能一次也剪不掉。所以引擎会先试已有记录中的好棋，再看冲穴、吃子和之前验证过的反击。<strong>在同样的搜索树与叶节点评价下</strong>，标准 Alpha-Beta 只改变工作量。下面的选择性缩减则可能改变选招。</p>
+          <h3>把有限时间花在更有希望的走法上</h3>
+          <ol class="steps">
+            <li><strong>迭代加深。</strong>从第 1 层开始，逐层增加深度。每一轮完整算完才更新结果。若下一轮超时，就沿用最近完成的一轮。第 4 层起先试上一轮分数左右各 68 分的窗口，超出或碰到边界就用全窗口重算。</li>
+            <li><strong>主变搜索（PVS）。</strong>第一招使用完整窗口。之后先用极窄窗口 [α, α+1] 测试能否超过当前最佳值。若得分落在 α 与 β 之间，再用完整窗口查清分数。</li>
+            <li><strong>后着缩减（LMR）。</strong>靠后且没有立即吃子的普通走法，先少算几层。若浅搜后仍能超过 α，就恢复原深度复核。这样能多看一些关键路线，也有漏掉安静妙手的风险。</li>
+            <li><strong>静态搜索。</strong>深度用完时，如果刚吃完一枚棋子就停，会高估只赚一手的交换。引擎会继续处理吃子、冲入空防陷阱和紧急守穴，直到这些变化平息或触及限制。</li>
+          </ol>
+          <details>
+            <summary>精读实现　排序分、历史奖励与缩减公式</summary>
+            <p>排序分只决定先试哪一招，与局面评分分开。命中置换表的走法排在最前，其次是踏进敌方无人接应的陷阱，然后是吃子。吃子的排序分为 <code>100000 + 16 × 目标基础分 − 攻击者基础分</code>。</p>
+            <p>引擎还记住同一层曾经造成截断的两步普通走法（杀手着法），以及针对前一步的有效反击。剩余走法按历史分加目标格与起点的位置分之差排列。深度 d 处出现有效截断时，给成功的普通走法加分，并减少排在它前面的其他普通走法的分数。</p>
+            <div class="formula">
+              <div>B = min(1800, 25d²)</div>
+              <div>H ← H + B − ⌊B × H / 16384⌋</div>
+            </div>
+            <p>奖励随深度增加，H 越大，追加的分数越少。每次新搜索开始时，历史分右移 2 位。对排在第 k 位的候选（从 0 数），当 d ≥ 3 且 k ≥ 2 时，基础缩减量为</p>
+            <div class="formula">r = min(d − 2, ⌊0.62 + ln(d) × ln(k + 1) / 1.64⌋)</div>
+            <p>例如 d = 8、k = 10，基础缩减量是 3。主变、靠近陷阱接应点或经常有效的走法可能少减，最少减 0 层。吃子、必须解围、踏入陷阱和引擎标出的紧急局面不应用这条缩减。</p>
+            <p>另有更激进的浅层筛选。非主变、剩余深度 1 至 3、棋盘至少 9 子、没有强制解围和对方战术威胁、窗口不在杀棋区时，若静态分 v ≥ β + 72d，可直接返回 v。若 v + 100d &lt; α，则从第 3 个候选起可跳过低优先级普通走法，否则阈值为 3 + 2d²。吃子、关键的兽穴接应等有豁免。这里的系数来自手工调参，不能当作数学上的安全上界。</p>
+          </details>
+        </section>
+        <section id="solve">
+          <div class="kicker">05 <i></i> 安全检查与精确求解</div>
+          <h2>什么情况下能确定胜负？</h2>
+          <h3>防守检查只回答一个有边界的问题</h3>
+          <p>在常规实时搜索的根节点，我会另外检查一遍候选。假设走完这步，敌方能不能在指定手数内强行获胜？轮到敌方时，只需找到一招奏效。轮到我方时，必须确认我的每个回答都救不了局面。这是一棵“或／与”树。</p>
+          <div class="formula">
+            <div>敌方走　强胜(s) = <b>存在</b>一个后继仍能强胜</div>
+            <div>我方走　强胜(s) = <b>所有</b>后继都让敌方强胜</div>
+          </div>
+          <p>如果我方还没有一步进穴的机会，默认先查 4 手，包括我正在考虑的这一手。若有能守住 4 手的招法、时间预算至少 70 毫秒且未设置节点上限，可再试 6 手。第二次检查的目标截止时间是从搜索开始算起的 <code>min(240 ms, 预算 × 12%)</code>。第二次没查完就沿用第一次的结论。</p>
+          <div class="note">
+            <strong>为什么宁可用鼠守穴，也不跳河吃狮？</strong>
+            <p>想象红方走棋，蓝象已经站在红方的 D8 陷阱。红狮能从 B7 跳到 B3 吃蓝狮，但蓝象下一手就能进 D9。此时红鼠可以从 E8 吃掉 D8 的象。短程检查会保留解围路线。<a href="#lab" data-case="guard">在引擎里复算 ↘</a></p>
+          </div>
+          <p>如果所有候选都已知要输，引擎仍会保留选择，尽量延迟失败。若本方已经有一步进穴的机会，可以直接取胜。防住未来 4 手或 6 手不等于整盘不败。</p>
+          <details>
+            <summary>为什么有些防守分支可以提前结束？</summary>
+            <p>轮到进攻方，假设它还剩 k 次机会。若它最快的棋子在空盘上也要超过 k 步才能进穴，还要排查另一种输法，即我方被吃光或无子可动。</p>
+            <p>如果能找出 2k 条起点、落点互不相交的非跳跃走法，进攻方每一步最多破坏其中一条。我方每回一步最多再用掉一条。第 k 次进攻后，至少还剩 2k − k − (k − 1) = 1 条可走。于是这段时间内无法逼胜。这个条件只用于提前排除，找不到这组走法就继续枚举。跳河路线可能同时被一只鼠截断，因此不参与这项证明。</p>
+          </details>
+          <h3>剩两三枚棋子时，从终点往回算</h3>
+          <p>双方都有存活棋子且总数不超过 3 时，引擎按当前物种组合建立残局表。它枚举合法站位和双方行棋次序，把每条走法反向连回父局面。从已经判定的局面出发，按距离向前传播。</p>
+          <ul>
+            <li><strong>起点。</strong>无合法走法的一方已负。能一步进穴或吃光对方的一方一步可胜。</li>
+            <li><strong>胜。</strong>只要有一个后继轮到对方且对方必败，本方就能赢。胜距取 1 加上这些后继败距的最小值。</li>
+            <li><strong>负。</strong>每个后继都让对方必胜时，本方才判负。败距取 1 加上这些后继胜距的最大值。</li>
+            <li><strong>和。</strong>剩下的未决状态可以保和。若某状态在已有历史和当前局面中出现了两次，下一次进入该状态直接按和棋处理。</li>
+          </ul>
+          <div class="formula">
+            <div>索引 = 行棋方 + 2 × Σ(位置ⱼ × 64ʲ)　<span>j 从 0 起</span></div>
+            <div>三子表容量 = 2 × 64³ = <b>524,288 个槽位</b></div>
+          </div>
+          <p>位置 63 表示棋子已被吃。并非所有槽位都合法，例如两子重叠、象站在河里都会被排除。程序保留最近建立的最多 4 张表，每张三子表的结果数组约 1 MiB，构图时另需临时内存。</p>
+          <p>根局面恰有 4 子时，搜索遇到吃成 3 子会接入残局表。更多棋子的开中盘仍是有限深度搜索。搜索中的胜负分用 <code>±(30000 − 距根节点的终局手数)</code> 表示，优先最快赢或最慢输，和棋为 0。只有已求解范围内的胜负可以按精确结果解读。</p>
+        </section>
+        <section id="speed">
+          <div class="kicker">06 <i></i> 浏览器里的响应时间</div>
+          <h2>90 毫秒里，哪些工作可以提前做？</h2>
+          <p>极速档把固定计算挪到开局前，把独立的候选局面分给后台线程，再复用同一次搜索里反复出现的结果。三个时间段各有不同的任务。</p>
+          <div class="timeline">
+            <div><b>开局前</b><p>离线搜索 13 至 14 层，得到 1,068 条应手。按开局库的红方选择，覆盖先后手两种情况下玩家前两手的合法选择。取用时重放完整历史并核对棋盘。</p></div>
+            <div><b>选子时</b><p>玩家选中棋子后，若场上多于 4 子且支持 Worker，调度器可让 1 至 4 个线程分别推演不同落点。每项预测最多分配约 480 毫秒，落子前不采用任何一项。</p></div>
+            <div><b>落子后</b><p>只认领真实落点的完整搜索层。已有推演从它启动时算起，通常只需补足 90 毫秒内的剩余时间。没命中就立即启动实时搜索。悔棋和重开会取消过期任务。</p></div>
+          </div>
+          <p>90 毫秒是实时搜索的目标预算。首次启动线程、完成第一层、检查防守和建立残局表都需要时间。引擎每隔一批节点才读一次时钟，因此实际耗时会波动。棋谱里的响应时间和玩家看到的动画起手时间也有区别。</p>
+          <h3>同一局面遇到两次，能省什么？</h3>
+          <div class="table-wrap"><table>
+            <thead><tr><th>缓存</th><th>规模</th><th>可以复用的内容</th></tr></thead>
+            <tbody>
+              <tr><th>置换表</th><td>2¹⁹ 项</td><td>存深度、建议走法、分数和上界／下界／精确值标志。同一次决策内使用，下一次清空有效标志。</td></tr>
+              <tr><th>静态评分表</th><td>2¹⁷ 项</td><td>可跨搜索复用局面评分、威胁标志和至多 4 条战术着。战术着过多就不存。</td></tr>
+              <tr><th>应手缓存</th><td>64 项</td><td>按棋盘、行棋方、完整着法序列和档位查找已经算好的结果。</td></tr>
+            </tbody>
+          </table></div>
+          <p>每次走棋或撤销，程序只更新起点、终点、被吃子和行棋方对应的两条 32 位增量键。置换表同时校验两条键，以降低误命中的概率。非主变节点在已有深度足够时，才会用精确值或足以截断的界限直接返回。</p>
+          <p>这仍有边界。短键有碰撞可能，同一棋盘在不同历史中也可能有不同的重复判定。实战判和直接比较棋盘和轮次。短程防守复核用完整位置比对，主搜索则在查表前先检查路径上的重复。</p>
+        </section>
+        <section id="lab">
+          <div class="kicker">07 <i></i> 实机推演</div>
+          <h2>让同一份引擎走给你看</h2>
+          <p>下面运行游戏里的 <code>rules.js</code>、<code>engine.js</code> 和 <code>endgame.js</code>。每次从空历史和新建引擎开始，跳过开局库、选子时的提前推演和动画。先比较两种红鼠位置，再试防守局或三子残局。</p>
+          <div class="lab panel">
+            <div class="lab-tools">
+              <label>测试局面<select id="lab-case">
+                <option value="bank">红鼠在岸 · 蓝方走</option>
+                <option value="water">红鼠在水 · 蓝方走</option>
+                <option value="guard">守穴或吃狮 · 红方走</option>
+                <option value="end">三子残局 · 红方走</option>
+              </select></label>
+              <label>搜索条件<select id="lab-mode"><option value="fixed">固定 8 层</option><option value="quick">限时 90 毫秒</option></select></label>
+              <button id="run" class="primary">运行推演</button>
+            </div>
+            <div class="spread">
+              <div class="board-wrap">
+                <div id="lab-board" class="board" role="img" aria-label="实验棋盘"></div>
+                <div class="replay"><button id="prev" disabled>← 上一手</button><span id="ply">0 / 0</span><button id="next" disabled>下一手 →</button></div>
+              </div>
+              <div class="lab-info">
+                <div class="sub" id="lab-side">蓝方走棋</div>
+                <h3 id="lab-result" aria-live="polite">试试蓝虎会走哪一步</h3>
+                <p id="lab-explain">首图的岸上局面。静态评分不看后续，蓝虎有没有机会扭转局势？</p>
+                <div class="stats" id="lab-stats" hidden></div>
+                <div id="line" class="pv"></div>
+              </div>
+            </div>
+            <div class="table-wrap" id="trace" hidden>
+              <table><thead><tr><th>完成层</th><th>首选</th><th class="num">搜索分</th><th class="num">累计节点</th><th class="num">毫秒</th></tr></thead><tbody></tbody></table>
+            </div>
+            <small id="lab-note">点击运行后，可逐手查看引擎保留的前六手主线。每行记录一轮完整搜索，限时结束时未完成的最后一轮不列出。</small>
+          </div>
+          <p>在固定 8 层模式下，红鼠在 B7 时蓝虎选择 <strong>A6 → D6</strong>，第 1 层为 +330，第 8 层为 +665。红鼠在 B6 时，蓝方改走<strong>猫 B2 → C2</strong>，第 8 层为 −253。看得更深，分数可能上下波动，因为双方交替取得行动权。</p>
+          <p>守穴案例里，E8 的红鼠能吃掉 D8 的蓝象，却不保证最终赢棋。三子案例只留红鼠 D6、红狮 A4 和蓝象 C3，红方走。完整逆推得出红鼠 D6 → D5，最优应对下 11 手可胜，对应分数 +29989。表中胜距和普通搜索的层数含义不同。</p>
+        </section>
+        <section id="test">
+          <div class="kicker">08 <i></i> 调参与验证</div>
+          <h2>132 这个数是怎样定下来的？</h2>
+          <p>我先把败局里值得警惕的现象写成评分项。比如只看吃子数，会低估对方狮虎一起过河的危险。于是我加上了敌方后三排的协攻奖励，并逐个统计陷阱旁的守军。再看鼠，如果它过早上岸被吃，敌象就更容易逼近己方的狮虎。</p>
+          <p>一次调整把水域奖励从 48 提到 132，同时提高了鼠、狮、虎的基础分，也改了鼠象相克和象靠近狮虎时的分值。鼠的基础分从 480 调到 730。对方象阵亡后再减 432，保留下来的基础价值是 298 分，仍能体现它在河道里的作用。</p>
+          <p>我用相同开局交换先后手，分别限制搜索节点和实际时间，再重放棋谱检查漏算。<strong>132 是这组参数里的经验值。</strong>多项参数同时改变，无法把战绩归功于单一权重。要单独检验它，应固定其余参数和节点预算，只改变水域奖励，再用未参与调参的开局复测。</p>
+          <h3>只改一个数，它会换招吗？</h3>
+          <p>回到图 1 的真实走法，把棋盘停在两个相邻时刻。第 11 手蓝虎走到 A6，轮到红方决定要不要下水。接着固定第 12 手为红鼠下水，再看蓝方的选择。下面每格都是独立的 8 层搜索，分数从各自行棋方看。</p>
+          <div class="table-wrap"><table id="comparison">
+            <thead><tr><th>水域奖励</th><th>第 12 手 · 红方</th><th>第 13 手 · 蓝方</th></tr></thead>
+            <tbody>
+              <tr><th>0</th><td>鼠 B7→B6　+85</td><td>虎 A6→A7　−56</td></tr>
+              <tr><th>48</th><td>鼠 B7→B6　+105</td><td>狼 C3→C2　−165</td></tr>
+              <tr><th>132</th><td>鼠 B7→B6　+184</td><td>猫 B2→C2　−253</td></tr>
+              <tr><th>264</th><td>鼠 B7→B6　+274</td><td>鼠 G3→F3　−316</td></tr>
+            </tbody>
+          </table></div>
+          <div class="repeat-test" data-print="hide">
+            <button id="compare">在本机复算 8 次</button>
+            <small id="compared" role="status">只改后台线程里的水域常数，不影响上方推演和游戏。</small>
+          </div>
+          <p><strong>把奖励降到 0，红鼠仍然下水。</strong>封河会阻断蓝虎吃豹，后续走法和交换也一起变了。对这四个权重，蓝方分别选了虎、狼、猫和鼠。奖励同时作用于双方的鼠，还会影响走法排序，所以搜索分不会随着奖励等量变化。</p>
+          <p class="fine">每次新建引擎，清空历史，深度为 8，时间不限，节点上限为 200 万，均未触及上限。设置节点上限会让防守检查固定为 4 手。这里观察参数对决策的影响，单个例子无法确定最佳权重。</p>
+          <h3>本机记录</h3>
+          <div class="table-wrap"><table>
+            <thead><tr><th>比较条件</th><th class="num">上一版</th><th class="num">手册对应版</th></tr></thead>
+            <tbody><tr><td>固定 8 层的单步耗时</td><td class="num">43.7 ms</td><td class="num">8.5 ms</td></tr>
+              <tr><td>极速档实时预算</td><td class="num">180 ms</td><td class="num">90 ms</td></tr>
+              <tr><td>各自预算内的平均完成深度</td><td class="num">9.2 层</td><td class="num">10.4 层</td></tr>
+              <tr><td>选子到落子相隔 285 ms</td><td class="num">136 ms</td><td class="num">47 ms</td></tr>
+              <tr><td>选子后立即落子</td><td class="num">171 ms</td><td class="num">82 ms</td></tr>
+            </tbody>
+          </table></div>
+          <p class="fine">固定深度和限时深度都取 10 个固定局面、三轮均值的中位数。两版剪枝和估值不同，同一深度的工作量有差异。最后两行是 Chrome 各测 10 手，从玩家点击落点到电脑起手的平均时长。不同设备与后台负载会改变结果。</p>
+          <h3>能否保证不败？</h3>
+          <p>不能。限时组使用 24 种开局，每局交换先后手再下一次。新版每步 90 毫秒，上一版 180 毫秒，都关闭开局库和选子预计算。到 500 手仍未结束就单列。下面的结果保留了全部 48 局。</p>
+          <div class="record" role="img" aria-label="48 局，14 胜、16 和、13 负、5 局未结束"><span>14 胜</span><span>16 和</span><span>13 负</span><span>5</span></div>
+          <p class="fine">最右侧的 5 局未结束。实际游戏没有手数上限。这些开局也用于参数比较，结果无法证明新版稳定强于上一版，更不能推出对人类的胜率。</p>
+          <p>若把强度和正确性分开检查，定位问题会容易得多。规则层核对合法走法和撤销。搜索层用强制进穴、陷阱解围、三次重复等局面回归。残局层直接枚举每个状态的合法后继，验证推回来的胜负与距离是否一致。</p>
+        </section>
+        <section id="code">
+          <div class="kicker">09 <i></i> 源码与复现</div>
+          <h2>从哪一行开始读？</h2>
+          <p>建议先读 <code>choose</code> 的迭代循环，再读 <code>evaluate</code> 的记分方式，最后跟着 <code>search</code> 看递归。这里直接展示本页内嵌的函数文本。局部函数依赖外围的数组和变量，完整实现可选对应的工厂函数。</p>
+          <div class="reader">
+            <label for="fn">选择源码</label>
+            <select id="fn">
+              <option value="choose">engine.js　·　choose</option>
+              <option value="evaluate">engine.js　·　evaluate</option>
+              <option value="search">engine.js　·　search</option>
+              <option value="guard">engine.js　·　guard</option>
+              <option value="generate">rules.js　·　generate</option>
+              <option value="build">endgame.js　·　build</option>
+              <option value="createEngine">engine.js　·　完整引擎</option>
+              <option value="createRules">rules.js　·　完整规则</option>
+              <option value="createEndgame">endgame.js　·　完整残局求解器</option>
+              <option value="createPlanner">planner.js　·　线程调度</option>
+              <option value="openingReply">planner.js　·　开局查验</option>
+            </select>
+            <pre class="code" tabindex="0" aria-label="函数源码"><code id="source"></code></pre>
+          </div>
+          <h3>在项目目录中复测</h3>
+          <p>这份文档双击即可阅读和推演。下面的命令用于拥有完整项目源码的读者，在项目根目录使用 Node.js 22 运行，无需额外安装依赖。</p>
+          <pre class="code"><code># 日常规则、搜索、调度与残局测试
+node --test tests/*.test.js
+# 固定深度、固定时间两种速度测试
+node tools/speed.js
+node tools/speed.js . 90
+# 与四类基础对手各下 10 局
+node tools/challenge.js 10 quick
+# 可选，耗时更长，遍历所有双子和三子残局
+ALL_ENDGAMES=1 node --test tests/endgame.test.js</code></pre>
+          <details>
+            <summary>复现双引擎对战与重新打包</summary>
+            <p>双引擎比较还需要上一版的 <code>engine.js</code> 和 <code>endgame.js</code>。假定放在项目外的 <code>../old</code> 目录。两个预算依次属于当前版、上一版。其后为并发数、跳过的开局数、开局后的手数上限。</p>
+            <pre>node tools/duel.js ../old 24 102400 192000 5 0 200
+node tools/duel.js ../old 24 90ms 180ms 9 24 500</pre>
+            <p>如修改了规则或估值，复核文中案例、参数与对战数据，再按需重建开局库、游戏单文件和技术手册。</p>
+            <pre>node tools/openings.js
+node tools/pack.js
+node tools/pack-guide.js</pre>
+          </details>
+          <div class="closing"><strong>再看那只鼠</strong><p>规则决定虎能不能跳，评分估计封河值多少，搜索检查跳过去之后会发生什么。把这三个问题分开，就能解释引擎为什么走出某一步，也知道该去哪里找它的破绽。</p><a href="#case">回到第一局 ↑</a></div>
+        </section>
+      </article>
+    </div>
+  </main>
+  <footer class="wrap">启发式斗兽棋　·　引擎手册 <a href="#top">回到顶部 ↑</a></footer>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#103e33">
+  <title>启发式*斗兽棋 · 引擎原理</title>
+  <link rel="icon" href="guide-images/icon.webp">
+  <link rel="stylesheet" href="guide.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>启发式<span>✳</span>斗兽棋<small>引擎原理</small></h1>
+        <p>纯 JavaScript　·　无神经网络　·　极速档搜索预算 90 ms</p>
+      </div>
+      <div class="pieces" aria-hidden="true">
+        <img src="guide-images/6.webp" alt="">
+        <img src="guide-images/1.webp" alt="">
+        <img src="guide-images/8.webp" alt="">
+      </div>
+    </header>
+
+    <section>
+      <h2><span>01</span>估值公式</h2>
+      <div>
+        <p class="formula">V(s) = F(行棋方) − F(对手) + 7 <span>（行棋权奖励）</span></p>
+        <p>F 计入子力、位置、相克、机动性和攻守。鼠基础 <b>730</b> 分，在水中 <b>+132</b>，敌象阵亡后 <b>−432</b>。</p>
+        <p>陷阱按相邻攻守人数查表。进攻子从 1 枚增至 2 枚，协攻奖励从 <b>20</b> 升至 <b>181</b> 分。</p>
+      </div>
+    </section>
+
+    <section>
+      <h2><span>02</span>搜索算法</h2>
+      <div>
+        <p><b>Negamax</b> 把对手的最优分取负，再选最高分。<b>Alpha-Beta</b> 在 <b>α ≥ β</b> 时剪枝。</p>
+        <p><b>PVS</b> 用窄窗试探非首选走法。<b>LMR</b> 先浅搜排序靠后的安静着，得分超过 α 再按原深度复搜。</p>
+        <p><b>迭代加深</b>每轮多搜一层，超时沿用最近完成的一轮。</p>
+      </div>
+    </section>
+
+    <section>
+      <h2><span>03</span>极限提速</h2>
+      <div>
+        <p><b>BFS</b> 预计算各棋种进穴的最短步数。每步增量更新两条 32 位局面键，用 <b>2¹⁹</b> 项置换表复用搜索结果。</p>
+        <p>开局库预存 <b>1,068</b> 条应手。选子时，<b>1–4 个 Web Worker</b> 并行预搜不同落点，落子后只取对应结果。</p>
+      </div>
+    </section>
+
+    <section>
+      <h2><span>04</span>残局求解</h2>
+      <div>
+        <p><b>双子、三子残局</b>从终局逆推。能走到对手必败的局面就判胜，所有走法都让对手必胜才判负。</p>
+        <p>逆推收敛后，未定局面判和。必胜取最短胜距，必败取最长败距。开中盘无法保证不败。</p>
+      </div>
+    </section>
+
+    <section>
+      <h2><span>05</span>参数调优</h2>
+      <div>
+        <p>同一开局交换先后手对战，复盘败局调整权重。下表固定红鼠 B6 封河的局面，搜索 <b>8 层</b>，只改水域奖励。</p>
+        <table aria-label="水域奖励对蓝方首选走法的影响">
+          <thead>
+            <tr><th scope="col">水域奖励</th><th scope="col">0 分</th><th scope="col">48 分</th><th scope="col">132 分</th><th scope="col">264 分</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">蓝方首选</th><td>虎 <span>A6→A7</span></td><td>狼 <span>C3→C2</span></td><td>猫 <span>B2→C2</span></td><td>鼠 <span>G3→F3</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
